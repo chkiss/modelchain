@@ -93,7 +93,8 @@ its single `base_url` and keeps working, with bare ids and no prefixes.
 
 This module names endpoints, it does not call them — `key_file` gives the path
 to a provider's key and the caller reads it. A library that reads secrets is a
-library that has to be trusted with them.
+library that has to be trusted with them. A `key_file` passed to `Providers`
+itself is the default provider's; every other provider names its own.
 
 ## Storage
 
