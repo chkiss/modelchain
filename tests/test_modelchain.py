@@ -426,3 +426,50 @@ def test_without_a_status_the_message_is_still_used():
 def test_the_status_is_recorded_on_the_attempt():
     result = run(["a"], lambda model: (None, StatusError(503, "down")))
     assert result.attempts[0].status == 503
+
+
+# --- refusals of a request, not of a model --------------------------------
+
+
+@pytest.mark.parametrize("status", [400, 413, 415, 422])
+def test_a_refused_request_does_not_condemn_the_model(status):
+    """One bad photo used to bench the only vision model for ever."""
+    assert classify_failure("Bad Request: invalid image data", status=status) == "temporary"
+    assert classify_failure("maximum context length exceeded", status=status) == "temporary"
+    assert classify_failure("quota exceeded", status=status) == "capped"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model_not_found",
+        "acme/foo:free is not a valid model ID",
+        "The model `acme/foo` does not exist",
+        "Model acme/foo:free is not supported",
+        "model acme/foo has been deprecated",
+        "OpenCode's free tier can only be used in OpenCode",
+    ],
+)
+def test_a_400_about_the_model_is_still_gone(text):
+    assert classify_failure(text, status=400) == "gone"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model acme/foo: temperature is not supported",
+        "This model is not supported with image input",
+        "unsupported image format",
+        "image not found in request",
+    ],
+)
+def test_a_400_that_only_mentions_a_model_is_temporary(text):
+    assert classify_failure(text, status=400) == "temporary"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["connection refused: upstream not found", "getaddrinfo failed: host not found"],
+)
+def test_a_connection_failure_is_never_gone(text):
+    assert classify_failure(text) == "temporary"
