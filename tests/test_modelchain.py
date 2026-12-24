@@ -520,3 +520,46 @@ def test_concurrent_benches_are_all_kept(tmp_path):
         thread.join()
     assert sorted(json.loads((tmp_path / "b.json").read_text())) == sorted(names)
     assert [p.name for p in tmp_path.iterdir()] == ["b.json"]
+
+
+# --- discovery edges ------------------------------------------------------
+
+
+def test_a_missing_price_is_not_free():
+    discover.clear_cache()
+    entries = [
+        {"id": "null", "pricing": {"prompt": None, "completion": None}},
+        {"id": "empty", "pricing": {"prompt": "", "completion": ""}},
+        {"id": "zero", "pricing": {"prompt": "0", "completion": 0}},
+        "not a model",
+    ]
+    assert free_models("https://p.test", fetch=lambda u, t: {"data": entries}) == ["zero"]
+
+
+def test_the_cache_keeps_text_only_apart():
+    discover.clear_cache()
+    fetch = lambda url, timeout: CATALOGUE  # noqa: E731
+    assert "free/music" not in free_models("https://e.test", fetch=fetch)
+    assert "free/music" in free_models("https://e.test", fetch=fetch, text_only=False)
+
+
+def test_a_caller_cannot_edit_the_cache():
+    discover.clear_cache()
+    free_models("https://e.test", fetch=lambda u, t: CATALOGUE).clear()
+    assert free_models("https://e.test", fetch=lambda u, t: CATALOGUE)
+
+
+def test_a_dead_endpoint_is_not_asked_again_at_once():
+    discover.clear_cache()
+    clock, calls = Clock(), []
+
+    def null(url, timeout):
+        calls.append(url)
+        return {"data": None}
+
+    assert free_models("https://d.test", fetch=null, clock=clock) == []
+    assert free_models("https://d.test", fetch=null, clock=clock) == []
+    assert len(calls) == 1
+    clock.advance(discover.FAILURE_CACHE_SECONDS + 1)
+    free_models("https://d.test", fetch=null, clock=clock)
+    assert len(calls) == 2
