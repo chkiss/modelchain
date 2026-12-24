@@ -473,3 +473,50 @@ def test_a_400_that_only_mentions_a_model_is_temporary(text):
 )
 def test_a_connection_failure_is_never_gone(text):
     assert classify_failure(text) == "temporary"
+
+
+# --- bookkeeping must not cost an answer ----------------------------------
+
+
+def test_a_failing_on_bench_does_not_lose_the_answer():
+    def broken(*args):
+        raise OSError("disk full")
+
+    with pytest.warns(UserWarning, match="disk full"):
+        result = run(
+            ["a", "b"],
+            lambda model: (None, "503") if model == "a" else ("answer", None),
+            on_bench=broken,
+        )
+    assert result.value == "answer"
+
+
+def test_a_zero_second_bench_is_not_for_ever():
+    bench = MemoryBench(Clock())
+    bench.bench("a", "timeout", 0)
+    assert bench.usable("a")
+
+
+def test_a_home_relative_path_is_expanded(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    JsonFileBench("~/models.json").bench("a", "429", 60)
+    assert (tmp_path / "models.json").exists()
+
+
+def test_concurrent_benches_are_all_kept(tmp_path):
+    """Each request builds its own bench over the same file."""
+    import threading
+
+    names = [f"m{i}" for i in range(40)]
+    threads = [
+        threading.Thread(
+            target=lambda n=n: JsonFileBench(tmp_path / "b.json").bench(n, "429", 60)
+        )
+        for n in names
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(json.loads((tmp_path / "b.json").read_text())) == sorted(names)
+    assert [p.name for p in tmp_path.iterdir()] == ["b.json"]
